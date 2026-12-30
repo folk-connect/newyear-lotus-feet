@@ -16,7 +16,7 @@
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; }
   body {
-    background-color: #e9ddd3;
+    background-color: #f0e0c2;
     color: #fff;
     font-family: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Telugu", "Segoe UI", system-ui, sans-serif;
     overflow: hidden;
@@ -25,11 +25,10 @@
     justify-content: center;
   }
 
-  /* page backdrop: one picture, covering the screen. It is drawn 14% wider than the screen so the
-     social-media icons on the picture's right edge fall off-screen. */
+  /* page backdrop: one picture covering the screen */
   body::before {
-    content: ""; position: fixed; top: 0; bottom: 0; left: 0; right: -14%; z-index: -1;
-    background: url("https://i.pinimg.com/1200x/81/51/1b/81511bff586acd2ab2e0d65c6b8011fe.jpg") center 68% / cover no-repeat;
+    content: ""; position: fixed; inset: 0; z-index: -1;
+    background: url("bg-garden.jpg") center / cover no-repeat;
   }
 
   /* soft divine halo behind the feet */
@@ -65,12 +64,12 @@
 
 
   /* the photo of the lotus feet, in a temple-arch frame, centered */
-  .stage { display: flex; flex-direction: column; align-items: center; gap: 12px; }
-  .finial { width: 64px; height: auto; display: block; }
-  .divider { width: min(60vw, 220px); height: auto; display: block; margin-top: 4px; }
+  .stage { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .finial { width: 48px; height: auto; display: block; }
+  .divider { width: min(60vw, 220px); height: auto; display: block; margin-top: 8px; }
   .feet {
     /* always leave room for the lotus on top and the line below, so nothing is cut off */
-    --h: min(calc(100vh - 118px), 114vw); --h: min(calc(100dvh - 118px), 114vw);
+    --h: min(calc(100vh - 96px), 117vw); --h: min(calc(100dvh - 96px), 117vw);
     /* content box is exactly 4:5 like the photo, so the whole photo fits with no side crop */
     height: calc(var(--h) - 28px); aspect-ratio: 4 / 5;
     display: block; box-sizing: content-box; padding: 10px;
@@ -129,9 +128,9 @@
     display: grid; place-items: center; padding-bottom: 2px;
   }
   .body { padding: 34px 26px 12px; overflow-y: auto; flex: 1 1 auto; }
-  .card h2 { font-size: .72rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #6e5ce0; margin-bottom: 14px; }
+  .card h2 { font-size: .8rem; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: #6e5ce0; margin-bottom: 14px; }
   .card .msg { line-height: 1.6; white-space: pre-wrap; word-wrap: break-word; }
-  .card .msg .t { font-weight: 800; font-size: 1.4rem; line-height: 1.25; color: #231b5e; margin-bottom: 14px; }
+  .card .msg .t { font-weight: 900; font-size: 1.45rem; line-height: 1.25; color: #231b5e; margin-bottom: 14px; }
   .card .msg .v { font-style: italic; font-weight: 600; font-size: .98rem; white-space: pre-line; color: #4a3fa8; margin-bottom: 12px; }
   .card .msg .b { font-size: .9rem; color: #5f5a86; }
   .card .msg .s { margin-top: 10px; font-size: .82rem; font-style: italic; color: #8a85ad; }
@@ -180,6 +179,7 @@
       font-family: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Telugu", "Segoe UI", system-ui, sans-serif; }
     #printArea .pa-rule { width: 60%; height: 0; border-top: .3mm solid #000; margin: 1.5mm auto; }
     #printArea .pa-l { text-align: left; }
+    #printArea .pa-heavy { font-weight: 900 !important; -webkit-text-stroke: .18mm #000; }
     #printArea div { white-space: pre-line; word-wrap: break-word; }
   }
 </style>
@@ -610,13 +610,13 @@ async function buildJob() {
   const it = current || INSTRUCTIONS[0];
   const FAM = '"Noto Sans", "Noto Sans Devanagari", "Noto Sans Telugu", "Segoe UI", system-ui, sans-serif';
   const blocks = [];
-  const add = (text, weight, size, center, italic) => {
+  const add = (text, weight, size, center, italic, heavy) => {
     const font = (italic ? "italic " : "") + weight + " " + size + "px " + FAM;
-    blocks.push({ lines: wrap(text, font), font, center, lh: Math.round(size * 1.45) });
+    blocks.push({ lines: wrap(text, font), font, center, heavy, size, lh: Math.round(size * 1.45) });
   };
   const gap = n => blocks.push({ gap: n });
-  if (CONFIG.PRINT_HEADER) { add(CONFIG.PRINT_HEADER, 700, px, true); blocks.push({ rule: true }); }
-  add(it.t, 700, px, true); gap(10);
+  if (CONFIG.PRINT_HEADER) { add(CONFIG.PRINT_HEADER, 900, px, true, false, true); blocks.push({ rule: true }); }
+  add(it.t, 900, px, true, false, true); gap(10);
   if (it.v) { add(it.v, 600, px - 3, true, true); gap(10); }
   if (it.b) add(it.b, 500, px - 4, false);
   if (it.s) { gap(6); add("\u2014 " + it.s, 600, px - 5, true, true); }
@@ -636,7 +636,13 @@ async function buildJob() {
     if (b.rule) { g.fillRect(W * 0.2, y + 8, W * 0.6, 2); y += 18; continue; }
     if (b.gap) { y += b.gap; continue; }
     g.font = b.font; g.textAlign = b.center ? "center" : "left";
-    for (const l of b.lines) { g.fillText(l, b.center ? W / 2 : pad, y + b.lh / 2); y += b.lh; }
+    if (b.heavy) { g.lineWidth = Math.max(1, b.size / 24); g.lineJoin = "round"; g.strokeStyle = "#000"; }   // extra-bold: thicken strokes for thermal paper
+    for (const l of b.lines) {
+      const x = b.center ? W / 2 : pad;
+      g.fillText(l, x, y + b.lh / 2);
+      if (b.heavy) g.strokeText(l, x, y + b.lh / 2);
+      y += b.lh;
+    }
   }
 
   // bitmap -> ESC/POS raster bands (GS v 0)
@@ -676,9 +682,10 @@ async function printSystem() {
   const mm = CONFIG.PAPER_DOTS >= 576 ? 80 : 58;
   const px = CONFIG.FONT_PX, unit = mm / CONFIG.PAPER_DOTS;          // dots -> mm, same proportions as the Bluetooth print
   const area = $("printArea"); area.textContent = "";
-  const add = (cls, text, size, weight, italic, left) => {
+  const add = (cls, text, size, weight, italic, left, heavy) => {
     const d = document.createElement("div");
     if (cls) d.className = cls;
+    if (heavy) d.classList.add("pa-heavy");
     d.textContent = text;
     d.style.fontSize = (size * unit).toFixed(2) + "mm"; d.style.fontWeight = weight;
     if (italic) d.style.fontStyle = "italic";
@@ -687,8 +694,8 @@ async function printSystem() {
     area.appendChild(d);
   };
   const rule = () => { const d = document.createElement("div"); d.className = "pa-rule"; area.appendChild(d); };
-  if (CONFIG.PRINT_HEADER) { add("", CONFIG.PRINT_HEADER, px, 700); rule(); }
-  add("", it.t, px, 700);
+  if (CONFIG.PRINT_HEADER) { add("", CONFIG.PRINT_HEADER, px, 900, false, false, true); rule(); }
+  add("", it.t, px, 900, false, false, true);
   if (it.v) add("", it.v, px - 3, 600, true);
   if (it.b) add("", it.b, px - 4, 500, false, true);
   if (it.s) add("", "\u2014 " + it.s, px - 5, 600, true);
