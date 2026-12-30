@@ -16,13 +16,20 @@
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; }
   body {
-    background: #0b3a8c url("https://i.pinimg.com/736x/25/9b/5a/259b5a9c740b9050f401e9f55930e9da.jpg") center top / 420px auto repeat;
+    background-color: #e9ddd3;
     color: #fff;
     font-family: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Telugu", "Segoe UI", system-ui, sans-serif;
     overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: center;
+  }
+
+  /* page backdrop: one picture, covering the screen. It is drawn 14% wider than the screen so the
+     social-media icons on the picture's right edge fall off-screen. */
+  body::before {
+    content: ""; position: fixed; top: 0; bottom: 0; left: 0; right: -14%; z-index: -1;
+    background: url("https://i.pinimg.com/1200x/81/51/1b/81511bff586acd2ab2e0d65c6b8011fe.jpg") center 68% / cover no-repeat;
   }
 
   /* soft divine halo behind the feet */
@@ -63,7 +70,7 @@
   .divider { width: min(60vw, 220px); height: auto; display: block; margin-top: 4px; }
   .feet {
     /* always leave room for the lotus on top and the line below, so nothing is cut off */
-    --h: min(calc(100vh - 160px), 108vw); --h: min(calc(100dvh - 160px), 108vw);
+    --h: min(calc(100vh - 118px), 114vw); --h: min(calc(100dvh - 118px), 114vw);
     /* content box is exactly 4:5 like the photo, so the whole photo fits with no side crop */
     height: calc(var(--h) - 28px); aspect-ratio: 4 / 5;
     display: block; box-sizing: content-box; padding: 10px;
