@@ -143,7 +143,40 @@
   .status.ok { color: #1f7a3a; }
   .alt { margin-top: 4px; font-size: .76rem; color: #5f5a86; }
   .alt a { color: #6e5ce0; cursor: pointer; text-decoration: underline; }
+
+  /* printer settings panel */
+  .settings { text-align: left; }
+  .settings h2 { text-align: center; }
+  .field { margin-bottom: 14px; }
+  .field > label, .field > .lbl { display: block; font-size: .78rem; font-weight: 700; color: #4a3fa8; margin-bottom: 5px; }
+  .field select, .field input[type=number] {
+    width: 100%; font: inherit; font-size: .92rem; padding: 10px; border-radius: 10px;
+    border: 2px solid #c9c2f5; background: #fff; color: #231b5e;
+  }
+  .field.check { display: flex; align-items: center; gap: 10px; }
+  .field.check input { width: 20px; height: 20px; accent-color: #6e5ce0; }
+  .field.check label { margin: 0; }
+  .hint { font-size: .76rem; color: #5f5a86; line-height: 1.4; margin-top: 5px; }
+  .hint.warn { color: #a5470f; }
+  .btrow { display: flex; gap: 8px; align-items: center; }
+  .btrow .btn { padding: 9px 8px; font-size: .85rem; }
+  .btstate { font-size: .8rem; font-weight: 700; color: #5f5a86; margin-bottom: 6px; }
+  .btstate.on { color: #1f7a3a; }
+  .btn.ghost { background: #fff; color: #6e5ce0; }
+
+  /* receipt used for "print without Bluetooth" (browser / system print dialog) */
+  #printArea { display: none; }
+  @media print {
+    html, body { height: auto !important; overflow: visible !important; display: block !important; background: #fff !important; }
+    body > *:not(#printArea) { display: none !important; }
+    #printArea { display: block; background: #fff; color: #000; text-align: center; line-height: 1.45;
+      font-family: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Telugu", "Segoe UI", system-ui, sans-serif; }
+    #printArea .pa-rule { width: 60%; height: 0; border-top: .3mm solid #000; margin: 1.5mm auto; }
+    #printArea .pa-l { text-align: left; }
+    #printArea div { white-space: pre-line; word-wrap: break-word; }
+  }
 </style>
+<style id="pageStyle"></style>
 </head>
 <body>
 
@@ -165,10 +198,77 @@
 </main>
 
 <!-- discreet printer connect button -->
-<button class="printer" id="printerBtn" title="Connect printer" aria-label="Connect Bluetooth printer">
+<button class="printer" id="printerBtn" title="Printer settings" aria-label="Printer settings">
   <svg viewBox="0 0 24 24"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg>
   <i></i>
 </button>
+
+<!-- receipt layout for printing without Bluetooth -->
+<div id="printArea" aria-hidden="true"></div>
+
+<!-- printer settings -->
+<div class="overlay" id="settingsOverlay" role="dialog" aria-modal="true" aria-label="Printer settings">
+  <div class="card settings">
+    <button class="x" id="sX" aria-label="Close">&times;</button>
+    <div class="body">
+      <h2>Printer settings</h2>
+
+      <div class="field">
+        <label for="sMethod">How to print</label>
+        <select id="sMethod">
+          <option value="auto">Automatic</option>
+          <option value="bluetooth">Bluetooth printer</option>
+          <option value="system">Without Bluetooth (normal print)</option>
+        </select>
+        <div class="hint" id="sMethodHint"></div>
+      </div>
+
+      <div class="field" id="sBtBox">
+        <span class="lbl">Bluetooth printer</span>
+        <div class="btstate" id="sBtState">Not connected</div>
+        <div class="btrow">
+          <button class="btn print" id="sConnect" type="button">Connect</button>
+          <button class="btn ghost" id="sDisconnect" type="button">Disconnect</button>
+        </div>
+        <div class="hint warn" id="sBtWarn" hidden></div>
+      </div>
+
+      <div class="field">
+        <label for="sPaper">Paper width</label>
+        <select id="sPaper">
+          <option value="384">58 mm (small printers)</option>
+          <option value="576">80 mm</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="sFont">Text size</label>
+        <select id="sFont">
+          <option value="22">Small</option>
+          <option value="26">Medium</option>
+          <option value="30">Large</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="sFeed">Blank lines after printing</label>
+        <input type="number" id="sFeed" min="0" max="12" step="1">
+      </div>
+
+      <div class="field check">
+        <input type="checkbox" id="sCut">
+        <label for="sCut">Cut the paper after printing (printers with a cutter)</label>
+      </div>
+    </div>
+    <div class="actions">
+      <div class="row">
+        <button class="btn print" id="sTest" type="button">&#128424; Test print</button>
+        <button class="btn close" id="sDone" type="button">Done</button>
+      </div>
+      <div class="status" id="sStatus"></div>
+    </div>
+  </div>
+</div>
 
 <!-- message popup -->
 <div class="overlay" id="overlay" role="dialog" aria-modal="true">
@@ -350,7 +450,24 @@ const $ = id => document.getElementById(id);
 const overlay = $("overlay"), statusEl = $("status"), printBtn = $("printBtn");
 
 /* ---------- popup ---------- */
-function setStatus(text, cls) { statusEl.textContent = text || ""; statusEl.className = "status " + (cls || ""); }
+function setStatus(text, cls) {
+  for (const el of [statusEl, $("sStatus")]) { el.textContent = text || ""; el.className = "status " + (cls || ""); }
+}
+
+/* ---------- printer settings (saved on this device) ---------- */
+const SETTINGS_KEY = "lotusFeetPrinterSettings";
+const settings = Object.assign(
+  { method: "auto", paper: CONFIG.PAPER_DOTS, font: CONFIG.FONT_PX, feed: CONFIG.FEED_LINES, cut: CONFIG.AUTO_CUT },
+  (() => { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch (e) { return {}; } })()
+);
+function applySettings() {
+  CONFIG.PAPER_DOTS = settings.paper === 576 ? 576 : 384;
+  CONFIG.FONT_PX = +settings.font || 26;
+  CONFIG.FEED_LINES = Math.max(0, Math.min(12, +settings.feed || 0));
+  CONFIG.AUTO_CUT = !!settings.cut;
+}
+function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {} }
+applySettings();
 let bag = [], current = null;
 function nextInstruction() {
   if (!bag.length) {                       // shuffle all, so every instruction shows once before any repeats
@@ -428,6 +545,16 @@ const printer = {
     await port.open({ baudRate: 9600 });
     Object.assign(this, { mode: "serial", port, writer: port.writable.getWriter() });
     refreshDot();
+  },
+
+  async disconnect() {
+    try {
+      if (this.mode === "ble" && this.device && this.device.gatt.connected) this.device.gatt.disconnect();
+      if (this.mode === "serial") { try { this.writer.releaseLock(); } catch (e) {} try { await this.port.close(); } catch (e) {} }
+    } finally {
+      Object.assign(this, { mode: null, device: null, char: null, port: null, writer: null });
+      refreshDot();
+    }
   },
 
   async write(bytes) {
@@ -535,36 +662,143 @@ async function buildJob() {
   return all;
 }
 
+/* ---------- print without Bluetooth: browser / system print dialog ---------- */
+async function printSystem() {
+  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  const it = current || INSTRUCTIONS[0];
+  const mm = CONFIG.PAPER_DOTS >= 576 ? 80 : 58;
+  const px = CONFIG.FONT_PX, unit = mm / CONFIG.PAPER_DOTS;          // dots -> mm, same proportions as the Bluetooth print
+  const area = $("printArea"); area.textContent = "";
+  const add = (cls, text, size, weight, italic, left) => {
+    const d = document.createElement("div");
+    if (cls) d.className = cls;
+    d.textContent = text;
+    d.style.fontSize = (size * unit).toFixed(2) + "mm"; d.style.fontWeight = weight;
+    if (italic) d.style.fontStyle = "italic";
+    if (left) d.classList.add("pa-l");
+    d.style.marginBottom = (4 * unit).toFixed(2) + "mm";
+    area.appendChild(d);
+  };
+  const rule = () => { const d = document.createElement("div"); d.className = "pa-rule"; area.appendChild(d); };
+  if (CONFIG.PRINT_HEADER) { add("", CONFIG.PRINT_HEADER, px, 700); rule(); }
+  add("", it.t, px, 700);
+  if (it.v) add("", it.v, px - 3, 600, true);
+  if (it.b) add("", it.b, px - 4, 500, false, true);
+  if (it.s) add("", "\u2014 " + it.s, px - 5, 600, true);
+  if (CONFIG.PRINT_FOOTER) { rule(); add("", CONFIG.PRINT_FOOTER, px, 700); }
+  const feed = document.createElement("div");
+  feed.style.height = (CONFIG.FEED_LINES * px * 1.45 * unit).toFixed(2) + "mm";
+  area.appendChild(feed);
+  area.style.width = mm + "mm"; area.style.padding = "2mm";
+  $("pageStyle").textContent = "@page { size: " + mm + "mm auto; margin: 0; }";
+  window.print();
+}
+
 /* ---------- actions ---------- */
 let busy = false;
+// which way to print right now: "ble" (Bluetooth) or "system" (no Bluetooth)
+function chooseMethod() {
+  if (settings.method === "system") return "system";
+  if (printer.ready()) return "ble";                       // already connected -> use it
+  return navigator.bluetooth ? "ble" : "system";           // no Web Bluetooth on this device/browser -> normal print
+}
 async function doPrint(forceSerial) {
   if (busy) return;
-  busy = true; printBtn.disabled = true;
+  busy = true; printBtn.disabled = true; $("sTest").disabled = true;
   try {
-    if (!printer.ready()) {
-      setStatus("Choose your printer…");
-      if (forceSerial) await printer.connectSerial();
-      else await printer.connectBLE();
+    let how = forceSerial ? "ble" : chooseMethod();
+    if (how === "ble") {
+      try {
+        if (!printer.ready()) {
+          setStatus("Choose your printer…");
+          if (forceSerial) await printer.connectSerial();
+          else await printer.connectBLE();
+        }
+        setStatus("Printing…");
+        await printer.write(await buildJob());
+        setStatus("Printed ✔  Hare Krishna!", "ok");
+        setTimeout(closePopup, CONFIG.CLOSE_AFTER_PRINT_MS);
+        return;
+      } catch (err) {
+        // Bluetooth can't be used here (not supported / no usable channel): print normally instead.
+        // (A cancelled device chooser is not an error to work around.)
+        const cancelled = err && (err.name === "NotFoundError" || err.name === "NotAllowedError");
+        if (cancelled || forceSerial || settings.method === "bluetooth" && navigator.bluetooth) throw err;
+        setStatus("Bluetooth not available - using normal print…");
+      }
     }
-    setStatus("Printing…");
-    await printer.write(await buildJob());
-    setStatus("Printed ✔  Hare Krishna!", "ok");
-    setTimeout(closePopup, CONFIG.CLOSE_AFTER_PRINT_MS);   // close the popup once printed
+    setStatus("Opening print dialog…");
+    await printSystem();
+    setStatus("Sent to print dialog ✔", "ok");
+    setTimeout(closePopup, CONFIG.CLOSE_AFTER_PRINT_MS);
   } catch (err) {
     if (err && err.name === "NotFoundError") setStatus("No printer selected.", "err");
     else setStatus((err && err.message) || String(err), "err");
   } finally {
-    busy = false; printBtn.disabled = false; refreshDot();
+    busy = false; printBtn.disabled = false; $("sTest").disabled = false; refreshDot(); refreshSettingsUI();
   }
 }
 printBtn.addEventListener("click", () => doPrint(false));
 $("serialLink").addEventListener("click", () => doPrint(true));
 if (navigator.serial) $("alt").hidden = false;
 
-// corner button: just pair/connect the printer ahead of time
-$("printerBtn").addEventListener("click", async () => {
-  try { if (!printer.ready()) { await printer.connectBLE(); } }
-  catch (e) { if (e.name !== "NotFoundError") alert(e.message || e); }
+/* ---------- settings panel ---------- */
+const sOverlay = $("settingsOverlay");
+function refreshSettingsUI() {
+  const ok = !!navigator.bluetooth, on = printer.ready();
+  const st = $("sBtState");
+  st.textContent = on ? "Connected ✔" + (printer.device && printer.device.name ? " - " + printer.device.name : "") : "Not connected";
+  st.className = "btstate" + (on ? " on" : "");
+  $("sConnect").disabled = !ok || on;
+  $("sDisconnect").disabled = !on;
+  const warn = $("sBtWarn");
+  warn.hidden = ok;
+  warn.textContent = ok ? "" : "Bluetooth printing isn't available in this browser (it needs Chrome or Edge on Android/Windows/Mac, over https). Printing will use the normal print dialog instead.";
+  const m = settings.method;
+  $("sBtBox").style.display = m === "system" ? "none" : "";
+  $("sMethodHint").textContent =
+    m === "system" ? "Prints through the print dialog - works with any printer (Wi-Fi, USB, or a Bluetooth printer's own Android print service)."
+    : m === "bluetooth" ? "Connects straight to a Bluetooth thermal printer."
+    : ok ? "Uses your Bluetooth printer; if that can't be used, the normal print dialog opens."
+         : "Bluetooth isn't available here, so the normal print dialog will be used.";
+}
+function openSettings() {
+  $("sMethod").value = settings.method;
+  $("sPaper").value = String(settings.paper === 576 ? 576 : 384);
+  $("sFont").value = String(settings.font);
+  if (!$("sFont").value) $("sFont").value = "26";
+  $("sFeed").value = settings.feed;
+  $("sCut").checked = !!settings.cut;
+  setStatus("");
+  refreshSettingsUI();
+  sOverlay.classList.add("show");
+}
+function closeSettings() { sOverlay.classList.remove("show"); }
+$("printerBtn").addEventListener("click", openSettings);
+$("sX").addEventListener("click", closeSettings);
+$("sDone").addEventListener("click", closeSettings);
+sOverlay.addEventListener("click", e => { if (e.target === sOverlay) closeSettings(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeSettings(); });
+
+function onSettingChange() {
+  settings.method = $("sMethod").value;
+  settings.paper = +$("sPaper").value;
+  settings.font = +$("sFont").value;
+  settings.feed = Math.max(0, Math.min(12, parseInt($("sFeed").value, 10) || 0));
+  settings.cut = $("sCut").checked;
+  applySettings(); saveSettings(); refreshSettingsUI();
+}
+for (const id of ["sMethod", "sPaper", "sFont", "sFeed", "sCut"]) $(id).addEventListener("change", onSettingChange);
+
+$("sConnect").addEventListener("click", async () => {
+  try { setStatus("Choose your printer…"); await printer.connectBLE(); setStatus("Printer connected ✔", "ok"); }
+  catch (e) { setStatus(e.name === "NotFoundError" ? "No printer selected." : (e.message || String(e)), e.name === "NotFoundError" ? "" : "err"); }
+  refreshSettingsUI();
+});
+$("sDisconnect").addEventListener("click", async () => { await printer.disconnect(); setStatus("Disconnected."); refreshSettingsUI(); });
+$("sTest").addEventListener("click", () => {
+  current = { t: "Test print", b: "Printer settings are working. Hare Krishna!" };
+  doPrint(false);
 });
 </script>
 </body>
