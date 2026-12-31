@@ -344,6 +344,10 @@
       flex: 0 0 auto;
     }
 
+    #overlay .actions {
+      padding: 10px 18px 14px;
+    }
+
     .row {
       display: flex;
       gap: 12px;
@@ -376,10 +380,13 @@
     }
 
     .status {
-      margin-top: 10px;
       min-height: 1.2em;
       font-size: .82rem;
       color: #5f5a86;
+    }
+
+    .row + .status {
+      margin-top: 10px;
     }
 
     .status.err {
@@ -664,10 +671,6 @@
         </svg>
       </div>
       <div class="actions">
-        <div class="row">
-          <button class="btn print" id="printBtn">&#128424; Print</button>
-          <button class="btn close" id="closeBtn">Close</button>
-        </div>
         <div class="status" id="status"></div>
         <div class="alt" id="alt" hidden>Classic Bluetooth printer? <a id="serialLink">Connect via COM port</a></div>
       </div>
@@ -713,8 +716,8 @@
       CHUNK: 100,           // bytes per Bluetooth write (lower to 20 if printing is garbled/slow)
       CHUNK_DELAY_MS: 25,
 
-      // Print automatically on tap if a printer is already connected.
-      AUTO_PRINT_WHEN_CONNECTED: false
+      // Print automatically as soon as the popup opens (no need to press Print); the popup then closes by itself.
+      AUTO_PRINT: true
     };
 
     /* ===================================================================== */
@@ -820,7 +823,7 @@
     ];
 
     const $ = id => document.getElementById(id);
-    const overlay = $("overlay"), statusEl = $("status"), printBtn = $("printBtn");
+    const overlay = $("overlay"), statusEl = $("status");
 
     /* ---------- popup ---------- */
     function setStatus(text, cls) {
@@ -863,11 +866,10 @@
       $("msg").parentElement.scrollTop = 0;
       setStatus(printer.ready() ? "Printer connected ✔" : "", printer.ready() ? "ok" : "");
       overlay.classList.add("show");
-      if (CONFIG.AUTO_PRINT_WHEN_CONNECTED && printer.ready()) doPrint();
+      if (CONFIG.AUTO_PRINT) doPrint(false);
     }
     function closePopup() { overlay.classList.remove("show"); }
     $("feet").addEventListener("click", openPopup);
-    $("closeBtn").addEventListener("click", closePopup);
     $("xBtn").addEventListener("click", closePopup);
     overlay.addEventListener("click", e => { if (e.target === overlay) closePopup(); });
     document.addEventListener("keydown", e => { if (e.key === "Escape") closePopup(); });
@@ -1084,7 +1086,7 @@
     }
     async function doPrint(forceSerial) {
       if (busy) return;
-      busy = true; printBtn.disabled = true; $("sTest").disabled = true;
+      busy = true; $("sTest").disabled = true;
       try {
         let how = forceSerial ? "ble" : chooseMethod();
         if (how === "ble") {
@@ -1115,10 +1117,9 @@
         if (err && err.name === "NotFoundError") setStatus("No printer selected.", "err");
         else setStatus((err && err.message) || String(err), "err");
       } finally {
-        busy = false; printBtn.disabled = false; $("sTest").disabled = false; refreshDot(); refreshSettingsUI();
+        busy = false; $("sTest").disabled = false; refreshDot(); refreshSettingsUI();
       }
     }
-    printBtn.addEventListener("click", () => doPrint(false));
     $("serialLink").addEventListener("click", () => doPrint(true));
     if (navigator.serial) $("alt").hidden = false;
 
