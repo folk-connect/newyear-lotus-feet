@@ -596,6 +596,7 @@
           <select id="sMethod">
             <option value="auto">Automatic</option>
             <option value="bluetooth">Bluetooth printer</option>
+            <option value="rawbt">Android Bluetooth (RawBT app) - fastest</option>
             <option value="system">Without Bluetooth (normal print)</option>
           </select>
           <div class="hint" id="sMethodHint"></div>
@@ -713,8 +714,8 @@
       CLOSE_AFTER_PRINT_MS: 900,  // popup closes this long after a successful print (ms)
       AUTO_CUT: true,       // cut the paper automatically after the message (needs a printer with a cutter)
       CUT_MODE: "partial",  // "partial" (leaves a small tab, safest) or "full"
-      CHUNK: 100,           // bytes per Bluetooth write (lower to 20 if printing is garbled/slow)
-      CHUNK_DELAY_MS: 25,
+      CHUNK: 180,           // bytes per Bluetooth write (auto-lowers if the printer rejects it; set 20 if printing is garbled)
+      CHUNK_DELAY_MS: 4,    // pause between writes (raise to 15-25 if the printer drops or garbles lines)
 
       // Print automatically as soon as the popup opens (no need to press Print); the popup then closes by itself.
       AUTO_PRINT: true
@@ -934,12 +935,20 @@
 
       async write(bytes) {
         if (this.mode === "serial") { await this.writer.write(bytes); return; }
-        const c = this.char, n = CONFIG.CHUNK;
-        for (let i = 0; i < bytes.length; i += n) {
+        // Big chunks + tiny delay = fast. If the link rejects a chunk (too large for this printer's MTU), halve it and retry.
+        const c = this.char, noResp = !!(c.properties.writeWithoutResponse && c.writeValueWithoutResponse);
+        let n = CONFIG.CHUNK;
+        for (let i = 0; i < bytes.length;) {
           const part = bytes.slice(i, i + n);
-          if (c.properties.writeWithoutResponse && c.writeValueWithoutResponse) await c.writeValueWithoutResponse(part);
-          else await c.writeValue(part);
-          await new Promise(r => setTimeout(r, CONFIG.CHUNK_DELAY_MS));
+          try {
+            if (noResp) await c.writeValueWithoutResponse(part);
+            else await c.writeValue(part);
+          } catch (e) {
+            if (n > 20 && this.ready()) { n = Math.max(20, n >> 1); continue; }
+            throw e;
+          }
+          i += part.length;
+          if (CONFIG.CHUNK_DELAY_MS) await new Promise(r => setTimeout(r, CONFIG.CHUNK_DELAY_MS));
         }
       }
     };
@@ -1076,10 +1085,20 @@
       window.print();
     }
 
+    /* ---------- Android: hand the job to the RawBT app (classic Bluetooth, no browser Bluetooth, no dialogs) ---------- */
+    async function printRawBT() {
+      if (!/android/i.test(navigator.userAgent)) throw new Error("RawBT works on Android phones/tablets only.");
+      const bytes = await buildJob();
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      window.location.href = "intent:base64," + btoa(bin) + "#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;";
+    }
+
     /* ---------- actions ---------- */
     let busy = false;
     // which way to print right now: "ble" (Bluetooth) or "system" (no Bluetooth)
     function chooseMethod() {
+      if (settings.method === "rawbt") return "rawbt";
       if (settings.method === "system") return "system";
       if (printer.ready()) return "ble";                       // already connected -> use it
       return navigator.bluetooth ? "ble" : "system";           // no Web Bluetooth on this device/browser -> normal print
@@ -1089,6 +1108,13 @@
       busy = true; $("sTest").disabled = true;
       try {
         let how = forceSerial ? "ble" : chooseMethod();
+        if (how === "rawbt") {
+          setStatus("Sending to RawBT…");
+          await printRawBT();
+          setStatus("Sent to printer ✔  Hare Krishna!", "ok");
+          setTimeout(closePopup, CONFIG.CLOSE_AFTER_PRINT_MS);
+          return;
+        }
         if (how === "ble") {
           try {
             if (!printer.ready()) {
@@ -1136,9 +1162,10 @@
       warn.hidden = ok;
       warn.textContent = ok ? "" : "Bluetooth printing isn't available in this browser (it needs Chrome or Edge on Android/Windows/Mac, over https). Printing will use the normal print dialog instead.";
       const m = settings.method;
-      $("sBtBox").style.display = m === "system" ? "none" : "";
+      $("sBtBox").style.display = m === "system" || m === "rawbt" ? "none" : "";
       $("sMethodHint").textContent =
-        m === "system" ? "Prints through the print dialog - works with any printer (Wi-Fi, USB, or a Bluetooth printer's own Android print service)."
+        m === "rawbt" ? "Sends the receipt to the free RawBT app (install it from Play Store, pair your printer in Android Bluetooth settings and pick it once in RawBT). Fast, and no browser pop-ups."
+          : m === "system" ? "Prints through the print dialog - works with any printer (Wi-Fi, USB, or a Bluetooth printer's own Android print service)."
           : m === "bluetooth" ? "Connects straight to a Bluetooth thermal printer."
             : ok ? "Uses your Bluetooth printer; if that can't be used, the normal print dialog opens."
               : "Bluetooth isn't available here, so the normal print dialog will be used.";
