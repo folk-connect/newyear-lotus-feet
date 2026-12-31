@@ -5,6 +5,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b1240">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="referrer" content="no-referrer">
   <title>Lotus Feet of Lord Krishna</title>
   <style>
@@ -497,6 +503,89 @@
       color: #6e5ce0;
     }
 
+    /* kiosk lock + admin */
+    .field input[type=password] {
+      width: 100%;
+      font: inherit;
+      font-size: 1rem;
+      padding: 10px;
+      border-radius: 10px;
+      border: 2px solid #0b1240;
+      background: #fff;
+      color: #0b1240;
+    }
+
+    .adminBtn {
+      position: fixed;
+      left: 14px;
+      bottom: calc(14px + env(safe-area-inset-bottom));
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, .35);
+      background: rgba(5, 8, 31, .65);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      opacity: .35;
+      transition: opacity .2s;
+    }
+
+    .adminBtn:hover {
+      opacity: 1;
+    }
+
+    .adminBtn svg {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: #fff;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    #lock {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      background: rgba(7, 11, 34, .94);
+      color: #fff;
+      text-align: center;
+      padding: 24px;
+      cursor: pointer;
+    }
+
+    #lock.show {
+      display: flex;
+    }
+
+    #lock b {
+      font-size: 1.4rem;
+    }
+
+    #lock span {
+      font-size: .95rem;
+      opacity: .8;
+    }
+
+    #lock a {
+      margin-top: 22px;
+      color: #f4c95d;
+      font-size: .85rem;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
+    #adminOverlay {
+      z-index: 60;
+    }
+
     /* receipt used for "print without Bluetooth" (browser / system print dialog) */
     #printArea {
       display: none;
@@ -674,6 +763,40 @@
       <div class="actions">
         <div class="status" id="status"></div>
         <div class="alt" id="alt" hidden>Classic Bluetooth printer? <a id="serialLink">Connect via COM port</a></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- admin: tiny padlock opens a password box -->
+  <button class="adminBtn" id="adminBtn" title="Admin" aria-label="Admin">
+    <svg viewBox="0 0 24 24">
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </svg>
+  </button>
+
+  <!-- kiosk lock: shown whenever the browser is not full screen -->
+  <div id="lock" role="dialog" aria-label="Tap to start">
+    <b>Tap anywhere to start</b>
+    <span>Hare Krishna</span>
+    <a id="lockAdmin">Admin</a>
+  </div>
+
+  <div class="overlay" id="adminOverlay" role="dialog" aria-modal="true" aria-label="Admin">
+    <div class="card">
+      <button class="x" id="aX" aria-label="Close">&times;</button>
+      <div class="body">
+        <h2>Admin</h2>
+        <div class="field" style="text-align:left">
+          <label for="aPass">Password</label>
+          <input type="password" id="aPass" autocomplete="off">
+        </div>
+        <div class="status" id="aStatus"></div>
+      </div>
+      <div class="actions">
+        <div class="row">
+          <button class="btn print" id="aGo" type="button">Unlock</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1208,6 +1331,48 @@
       current = { t: "Test print", b: "Printer settings are working. Hare Krishna!" };
       doPrint(false);
     });
+
+    /* ---------- kiosk: full screen only (no tabs / address bar) + admin password ---------- */
+    const KIOSK = {
+      ENABLED: true,
+      ADMIN_PASSWORD: "1212"           // admin password. Anyone who can view the page source can read it.
+    };
+    (function () {
+      const root = document.documentElement, lock = $("lock"), adminOv = $("adminOverlay");
+      const canFS = !!(root.requestFullscreen || root.webkitRequestFullscreen);
+      const installed = ["fullscreen", "standalone"].some(m => matchMedia("(display-mode: " + m + ")").matches) || navigator.standalone;
+      const isFS = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+      const unlocked = () => sessionStorage.getItem("lotusAdmin") === "1";
+      const needLock = () => KIOSK.ENABLED && canFS && !installed && !unlocked() && !isFS();
+
+      function refreshLock() { lock.classList.toggle("show", needLock()); }
+      function goFullscreen() {
+        const p = (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
+        if (p && p.catch) p.catch(() => { });
+      }
+      lock.addEventListener("click", e => { if (e.target.id !== "lockAdmin") goFullscreen(); });
+      for (const ev of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(ev, refreshLock);
+      refreshLock();
+
+      /* admin password */
+      const pass = $("aPass"), st = $("aStatus");
+      function openAdmin() { pass.value = ""; st.textContent = ""; st.className = "status"; adminOv.classList.add("show"); setTimeout(() => pass.focus(), 50); }
+      function closeAdmin() { adminOv.classList.remove("show"); }
+      function tryUnlock() {
+        if (pass.value === KIOSK.ADMIN_PASSWORD) {
+          sessionStorage.setItem("lotusAdmin", "1");     // stays unlocked until this tab is closed / reloaded in a new session
+          closeAdmin();
+          lock.classList.remove("show");
+          if (isFS()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);   // brings the tabs / address bar back
+        } else { st.textContent = "Wrong password."; st.className = "status err"; pass.select(); }
+      }
+      $("adminBtn").addEventListener("click", openAdmin);
+      $("lockAdmin").addEventListener("click", e => { e.stopPropagation(); openAdmin(); });
+      $("aX").addEventListener("click", closeAdmin);
+      $("aGo").addEventListener("click", tryUnlock);
+      pass.addEventListener("keydown", e => { if (e.key === "Enter") tryUnlock(); });
+      adminOv.addEventListener("click", e => { if (e.target === adminOv) closeAdmin(); });
+    })();
   </script>
 </body>
 
