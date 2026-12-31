@@ -515,71 +515,27 @@
       color: #0b1240;
     }
 
-    .adminBtn {
-      position: fixed;
-      left: 14px;
-      bottom: calc(14px + env(safe-area-inset-bottom));
-      width: 38px;
-      height: 38px;
-      border-radius: 50%;
-      border: 1px solid rgba(255, 255, 255, .35);
-      background: rgba(5, 8, 31, .65);
-      display: grid;
-      place-items: center;
-      cursor: pointer;
-      opacity: .35;
-      transition: opacity .2s;
-    }
-
-    .adminBtn:hover {
-      opacity: 1;
-    }
-
-    .adminBtn svg {
-      width: 18px;
-      height: 18px;
-      fill: none;
-      stroke: #fff;
-      stroke-width: 2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
+    /* invisible lock: while the browser is not full screen, the first tap anywhere just goes full screen. Nothing is shown. */
     #lock {
       position: fixed;
       inset: 0;
       z-index: 50;
       display: none;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 18px;
-      background: rgba(7, 11, 34, .94);
-      color: #fff;
-      text-align: center;
-      padding: 24px;
-      cursor: pointer;
+      background: transparent;
     }
 
     #lock.show {
-      display: flex;
+      display: block;
     }
 
-    #lock b {
-      font-size: 1.4rem;
+    /* printer button doubles as the admin button, so keep it reachable above the lock */
+    .printer {
+      z-index: 55;
     }
 
-    #lock span {
-      font-size: .95rem;
-      opacity: .8;
-    }
-
-    #lock a {
-      margin-top: 22px;
-      color: #f4c95d;
-      font-size: .85rem;
-      text-decoration: underline;
-      cursor: pointer;
+    html,
+    body {
+      overscroll-behavior: none;
     }
 
     #adminOverlay {
@@ -767,29 +723,18 @@
     </div>
   </div>
 
-  <!-- admin: tiny padlock opens a password box -->
-  <button class="adminBtn" id="adminBtn" title="Admin" aria-label="Admin">
-    <svg viewBox="0 0 24 24">
-      <rect x="5" y="11" width="14" height="9" rx="2" />
-      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-    </svg>
-  </button>
-
   <!-- kiosk lock: shown whenever the browser is not full screen -->
-  <div id="lock" role="dialog" aria-label="Tap to start">
-    <b>Tap anywhere to start</b>
-    <span>Hare Krishna</span>
-    <a id="lockAdmin">Admin</a>
-  </div>
+  <!-- kiosk lock: invisible; the first tap while not full screen enters full screen -->
+  <div id="lock" aria-hidden="true"></div>
 
   <div class="overlay" id="adminOverlay" role="dialog" aria-modal="true" aria-label="Admin">
     <div class="card">
       <button class="x" id="aX" aria-label="Close">&times;</button>
       <div class="body">
-        <h2>Admin</h2>
+        <h2>Enter PIN</h2>
         <div class="field" style="text-align:left">
-          <label for="aPass">Password</label>
-          <input type="password" id="aPass" autocomplete="off">
+          <label for="aPass">PIN</label>
+          <input type="password" id="aPass" autocomplete="off" inputmode="numeric">
         </div>
         <div class="status" id="aStatus"></div>
       </div>
@@ -1305,7 +1250,9 @@
       sOverlay.classList.add("show");
     }
     function closeSettings() { sOverlay.classList.remove("show"); }
-    $("printerBtn").addEventListener("click", openSettings);
+    // the printer button is the admin button: password first, then the settings open (admin hook is in the kiosk block below)
+    let adminGate = openSettings;
+    $("printerBtn").addEventListener("click", () => adminGate());
     $("sX").addEventListener("click", closeSettings);
     $("sDone").addEventListener("click", closeSettings);
     sOverlay.addEventListener("click", e => { if (e.target === sOverlay) closeSettings(); });
@@ -1335,7 +1282,9 @@
     /* ---------- kiosk: full screen only (no tabs / address bar) + admin password ---------- */
     const KIOSK = {
       ENABLED: true,
-      ADMIN_PASSWORD: "1212"           // admin password. Anyone who can view the page source can read it.
+      ADMIN_PASSWORD: "1212",          // admin PIN. Anyone who can view the page source can read it.
+      LEAVE_ATTEMPTS: 3,               // this many back-swipes / home-swipes ...
+      LEAVE_WINDOW_MS: 30000           // ... within this time asks for the PIN
     };
     (function () {
       const root = document.documentElement, lock = $("lock"), adminOv = $("adminOverlay");
@@ -1350,13 +1299,40 @@
         const p = (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
         if (p && p.catch) p.catch(() => { });
       }
-      lock.addEventListener("click", e => { if (e.target.id !== "lockAdmin") goFullscreen(); });
+      lock.addEventListener("click", goFullscreen);
       for (const ev of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(ev, refreshLock);
       refreshLock();
 
+      /* stay locked: back button / refresh / right-click do nothing until the admin unlocks */
+      const locked = () => KIOSK.ENABLED && !unlocked();
+      const trap = () => { try { history.pushState({ lotus: 1 }, "", location.href); } catch (e) { } };
+      trap();
+      document.addEventListener("pointerdown", trap, { once: true });     // some browsers only keep history entries made after a tap
+      let tries = [];
+      function leaveAttempt() {
+        if (!locked()) return;
+        const now = Date.now();
+        tries = tries.filter(t => now - t < KIOSK.LEAVE_WINDOW_MS); tries.push(now);
+        if (tries.length >= KIOSK.LEAVE_ATTEMPTS) { tries = []; openAdmin(null, true); }     // PIN required, cannot be dismissed
+      }
+      window.addEventListener("popstate", () => { if (locked()) { trap(); leaveAttempt(); } });   // back swipe / back button
+      document.addEventListener("visibilitychange", () => { if (document.hidden) leaveAttempt(); });   // home swipe / app switch
+      document.addEventListener("contextmenu", e => { if (locked()) e.preventDefault(); });
+      document.addEventListener("keydown", e => {
+        if (!locked()) return;
+        const k = (e.key || "").toLowerCase();
+        if (k === "f5" || (e.ctrlKey || e.metaKey) && (k === "r" || k === "l" || k === "t" || k === "n" || k === "w")) e.preventDefault();
+      });
+
       /* admin password */
       const pass = $("aPass"), st = $("aStatus");
-      function openAdmin() { pass.value = ""; st.textContent = ""; st.className = "status"; adminOv.classList.add("show"); setTimeout(() => pass.focus(), 50); }
+      let onUnlocked = null;
+      let mustPin = false;
+      function openAdmin(after, required) {
+        onUnlocked = typeof after === "function" ? after : null; mustPin = !!required;
+        $("aX").style.display = mustPin ? "none" : "";
+        pass.value = ""; st.textContent = ""; st.className = "status"; adminOv.classList.add("show"); setTimeout(() => pass.focus(), 50);
+      }
       function closeAdmin() { adminOv.classList.remove("show"); }
       function tryUnlock() {
         if (pass.value === KIOSK.ADMIN_PASSWORD) {
@@ -1364,14 +1340,14 @@
           closeAdmin();
           lock.classList.remove("show");
           if (isFS()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);   // brings the tabs / address bar back
-        } else { st.textContent = "Wrong password."; st.className = "status err"; pass.select(); }
+          if (onUnlocked) { const f = onUnlocked; onUnlocked = null; f(); }                       // e.g. open the printer settings
+        } else { st.textContent = "Wrong PIN."; st.className = "status err"; pass.select(); }
       }
-      $("adminBtn").addEventListener("click", openAdmin);
-      $("lockAdmin").addEventListener("click", e => { e.stopPropagation(); openAdmin(); });
+      adminGate = () => openAdmin(openSettings);   // printer button: ask for the password, then show settings
       $("aX").addEventListener("click", closeAdmin);
       $("aGo").addEventListener("click", tryUnlock);
       pass.addEventListener("keydown", e => { if (e.key === "Enter") tryUnlock(); });
-      adminOv.addEventListener("click", e => { if (e.target === adminOv) closeAdmin(); });
+      adminOv.addEventListener("click", e => { if (e.target === adminOv && !mustPin) closeAdmin(); });
     })();
   </script>
 </body>
